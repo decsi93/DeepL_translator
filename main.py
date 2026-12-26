@@ -1,10 +1,11 @@
 import tkinter as tk
+from tkinter import messagebox
 from file_dialog import open_files
 from time import sleep
 from datetime import datetime
 from logging import basicConfig, getLogger, DEBUG
 from deepl import Translator, DocumentTranslationException, DeepLException
-from os import path, getcwd, listdir
+from os import path, getcwd, listdir, environ
 from search import watermarking, remove_finished_temps
 from threading import Thread
 
@@ -44,10 +45,11 @@ window.geometry(f"{screen_size("w")//2}x{screen_size("h")//4}")  # Use integer d
 
 
 # Initialize translator
-translator = Translator("4ec2251b-bd81-4a7a-bcd4-cb9366d4e0bb:fx")
-# translator = Translator("47a52ad7-61c7-4ed0-826f-6cb857f05e07:fx") maxed out 2024.07.01
-# translator = Translator("3ef91913-d4dc-44d7-a09c-e3e38b434d6c:fx") maxed out 2024.07.01
-# translator = Translator("")
+api_key = environ.get("DEEPL_API_KEY")
+if not api_key:
+    messagebox.showerror("DeepL Translator", "Nincs beállítva a DEEPL_API_KEY környezeti változó. Lásd: README.md")
+    raise SystemExit("DEEPL_API_KEY is not set, see README.md")
+translator = Translator(api_key)
 
 print(translator.get_usage())
 
