@@ -1,4 +1,4 @@
-"""Tests for search.py. main.py is left out: loading it opens a window and signs in to DeepL.
+"""Tests for search.py.
 
     python3 -m unittest discover -s tests
 """
@@ -18,11 +18,10 @@ class FileType(unittest.TestCase):
         self.assertEqual(search.file_type("manual.pdf;", ".pdf"), ["manual.pdf"])
 
     def test_several_names_without_repeats(self):
-        self.assertEqual(sorted(search.file_type("a.pdf;b.pdf;a.pdf;", ".pdf")), ["a.pdf", "b.pdf"])
+        self.assertEqual(search.file_type("b.pdf;a.pdf;b.pdf;", ".pdf"), ["a.pdf", "b.pdf"])
 
-    @unittest.expectedFailure  # the list is changed while it is being read, so every other name is skipped
     def test_every_name_gets_the_extension(self):
-        self.assertEqual(sorted(search.file_type("a;b;c", ".pdf")), ["a.pdf", "b.pdf", "c.pdf"])
+        self.assertEqual(search.file_type("a;b;c", ".pdf"), ["a.pdf", "b.pdf", "c.pdf"])
 
 
 class Search(unittest.TestCase):
