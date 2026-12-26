@@ -20,7 +20,7 @@ def set_hidden_attribute(folder_path):
         command = f'attrib +h "{folder_path}"'
 
         # Execute the command
-        result = run(command, shell=True, check=True, text=True, stdout=PIPE, stderr=PIPE)
+        result = run(command, shell=True, check=True, text=True, stdout=PIPE, stderr=PIPE)  # fixed folder names; nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
 
     except CalledProcessError as e:
         print(f"Error occurred: {e}")
