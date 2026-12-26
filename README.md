@@ -3,3 +3,11 @@ Currently, I am in the works of separating the GUI from the main translator part
 In the future, I want to make a web app using Django 
 
 If you want to use the most up-to-date version it's usually gonna be the "work" branch, which is broken right now because I forgot to update the main branch to the latest stable version, so yeah...
+
+## Setting the DeepL key
+
+The program reads your DeepL API key from the environment variable `DEEPL_API_KEY`. On Windows, set it once in a Command Prompt, then open a new window and start the program from there:
+
+    setx DEEPL_API_KEY "your key"
+
+Never put the key in a file of this repo: it is public.

@@ -56,17 +56,10 @@ def file_type(file_names, file_extension):
         file_names = [file_names]
 
     # Add '.pdf' extension if missing
-    for file_name in file_names:
-        if not file_name.endswith(file_extension):
-            file_names.remove(file_name)
-            file_name = file_name + file_extension
-            file_names.append(file_name)
+    file_names = [name if name.endswith(file_extension) else name + file_extension for name in file_names]
 
-    # Convert to set to ensure uniqueness, then back to list and sort
-    file_names = set(file_names)
-    file_names = list(file_names)
-
-    return file_names
+    # Convert to set to ensure uniqueness, then back to a sorted list
+    return sorted(set(file_names))
 
 
 def remove_trailing_semicolon(string_list):
@@ -98,7 +91,7 @@ def watermarking(document, watermark="watermark.png"):
 
 def remove_finished_temps(file_path):
     if system() == "Windows":
-        run(['del', file_path], shell=True, check=True)
+        run(['del', file_path], shell=True, check=True)  # del only exists in the shell; the app's own files; nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
     else:
         run(['rm', file_path], check=True)
 
