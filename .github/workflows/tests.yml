@@ -15,16 +15,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The tests need no packages: the window, DeepL and PDFs are stand-ins.
+  # The tests need none of the program's packages: the window, DeepL and PDFs are stand-ins.
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
+      - name: Install the tools
+        run: python3 -m pip install --quiet --require-hashes -r .github/python-tools.txt
       - name: Run tests
-        run: python3 -m unittest discover -s tests
+        run: python3 -m pytest tests
+      - name: Run Ruff
+        if: ${{ !cancelled() }}
+        run: ruff check .
+      # Medium and high only: the low ones flag every program that is started.
+      - name: Run Bandit
+        if: ${{ !cancelled() }}
+        run: bandit -r . -ll -x ./tests,./node_modules

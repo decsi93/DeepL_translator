@@ -1,0 +1,9 @@
+# Gitleaks has no rule of its own for DeepL keys.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "deepl-api-key"
+description = "DeepL API key"
+regex = '''\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:fx\b'''
+keywords = [":fx"]

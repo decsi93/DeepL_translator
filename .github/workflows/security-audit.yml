@@ -16,6 +16,7 @@ jobs:
       - name: Checkout code (full history for secrets)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Run TruffleHog OSS
@@ -38,3 +39,31 @@ jobs:
             semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 \
             semgrep scan --error --metrics=off \
             --config p/ci --config p/default --config p/python
+
+      # Finds anything shaped like a secret, in every commit since this check was added.
+      - name: Run Gitleaks
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0=/src \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git . --log-opts=e734529613acdbb1f0359939b09c9196dcf7814a..HEAD --redact --verbose --no-banner
+
+      # The next two check these workflow files.
+      - name: Run zizmor
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only: looks up known flaws in the actions used
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e GH_TOKEN \
+            ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 \
+            --no-progress .github/workflows
+
+      - name: Run Checkov
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            bridgecrew/checkov:3.4.17@sha256:e6693189bfe0a4ca39886193f7161f25a9cf20c11e23774452bbf7e5d8597f24 \
+            -d . --framework github_actions --compact --skip-download
