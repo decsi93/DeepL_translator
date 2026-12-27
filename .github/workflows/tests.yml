@@ -38,4 +38,4 @@ jobs:
       # Medium and high only: the low ones flag every program that is started.
       - name: Run Bandit
         if: ${{ !cancelled() }}
-        run: bandit -r . -ll -x ./tests,./node_modules
+        run: bandit -r . -ll -x ./tests
