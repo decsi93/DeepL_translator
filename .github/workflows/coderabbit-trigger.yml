@@ -4,18 +4,20 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
+permissions: {}
+
 jobs:
   trigger-coderabbit:
     runs-on: ubuntu-latest
     # Optional: skip fork PRs if you don't want external contributors triggering reviews
     if: github.event.pull_request.head.repo.full_name == github.repository
-    permissions:
-      issues: write
-      pull-requests: read
 
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
+          # CodeRabbit doesn't react to comments of the github-actions bot, so this comments as the token's owner.
+          # A fine-grained token: these repositories only, "Pull requests: read and write", nothing else.
+          github-token: ${{ secrets.CODERABBIT_TRIGGER_TOKEN }}
           script: |
             const { owner, repo } = context.repo;
             const prNumber = context.issue.number;
