@@ -6,7 +6,7 @@ from datetime import datetime
 from logging import basicConfig, getLogger, DEBUG
 from deepl import Translator, DocumentTranslationException, DeepLException
 from os import path, getcwd, listdir, environ
-from search import watermarking, remove_finished_temps
+from search import watermarking, remove_finished_temps  # noqa: F401 (for the part that is switched off below)
 from threading import Thread
 
 flag = False

@@ -1,0 +1,3 @@
+extend-exclude = ["test.py"] # loose notes, not part of the program
+# Real mistakes only, such as undefined names and unused imports. No style rules.
+lint.select = ["E9", "F"]

@@ -2,7 +2,6 @@ from os import listdir, path, getcwd
 from pymupdf import open as pdf_open
 from subprocess import run
 from platform import system
-from time import sleep
 
 
 def search(search_keys: list):
@@ -91,7 +90,7 @@ def watermarking(document, watermark="watermark.png"):
 
 def remove_finished_temps(file_path):
     if system() == "Windows":
-        run(['del', file_path], shell=True, check=True)  # del only exists in the shell; the app's own files; nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
+        run(['del', file_path], shell=True, check=True)  # nosec B602 # del only exists in the shell; the app's own files; nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
     else:
         run(['rm', file_path], check=True)
 
