@@ -34,22 +34,14 @@ jobs:
               return login.startsWith('coderabbitai');
             };
 
-            const reviewComments = await github.paginate(
-              github.rest.pulls.listReviewComments,
-              { owner, repo, pull_number: prNumber, per_page: 100 }
-            );
-
             const reviews = await github.paginate(
               github.rest.pulls.listReviews,
               { owner, repo, pull_number: prNumber, per_page: 100 }
             );
 
-            // Only a review counts. CodeRabbit's summary also names a commit that it skipped.
-            const alreadyCommentedReview =
-              reviewComments.some((c) => isCodeRabbit(c.user) && c.commit_id === headSha) ||
-              reviews.some((r) => isCodeRabbit(r.user) && r.commit_id === headSha);
-
-            if (alreadyCommentedReview) {
+            // Only a review counts. CodeRabbit's summary also names a commit that it skipped,
+            // and GitHub moves comments on lines to the newest commit.
+            if (reviews.some((r) => isCodeRabbit(r.user) && r.commit_id === headSha)) {
               core.info(`CodeRabbit already reviewed ${headSha}; skipping.`);
               return;
             }
