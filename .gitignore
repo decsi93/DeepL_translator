@@ -1,1 +1,3 @@
 __pycache__/
+# Names of documents, and the keys that DeepL gave them
+errors.log

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -83,12 +84,12 @@ class Program:
     def click(self) -> None:
         self.button()["command"]()
 
-    def sent(self) -> list[dict[str, str]]:
+    def sent(self) -> list[dict[str, str | int]]:
         """The documents that went to DeepL."""
         return [call.kwargs for call in self.client.translate_document_from_filepath.call_args_list]
 
     def log(self) -> str:
-        return (self.folder / "error_logs.txt").read_text(encoding="locale")
+        return (self.folder / "errors.log").read_text(encoding="utf-8")
 
 
 class WithProgram(unittest.TestCase):
@@ -135,11 +136,36 @@ class Translate(WithProgram):
         self.assertEqual(
             program.sent(),
             [
-                {"input_path": "/x/a.pdf", "output_path": str(done / "HU_a.pdf"), "target_lang": "HU"},
-                {"input_path": "/y/b.docx", "output_path": str(done / "HU_b.docx"), "target_lang": "HU"},
+                {
+                    "input_path": "/x/a.pdf",
+                    "output_path": str(done / "HU_a.pdf"),
+                    "target_lang": "HU",
+                    "timeout_s": 1800,
+                },
+                {
+                    "input_path": "/y/b.docx",
+                    "output_path": str(done / "HU_b.docx"),
+                    "target_lang": "HU",
+                    "timeout_s": 1800,
+                },
             ],
         )
         self.assertIn("Finished", program.output.getvalue())
+
+    def test_an_earlier_translation_makes_way_for_the_new_one(self) -> None:
+        program = self.program("a.pdf")
+        earlier = program.folder / "Done" / "HU_a.pdf"
+        earlier.parent.mkdir()
+        earlier.touch()
+        there = []
+        program.client.translate_document_from_filepath.side_effect = lambda **_: there.append(earlier.exists())
+        program.run(DEEPL_API_KEY="made-up")
+        self.assertEqual(there, [False])
+
+    def test_the_log_has_the_time_with_its_zone(self) -> None:
+        program = self.program("a.pdf", error=DeepLError("no connection"))
+        program.run(DEEPL_API_KEY="made-up")
+        self.assertIsNotNone(datetime.fromisoformat(program.log().strip().split("\t")[1]).tzinfo)
 
     def test_nothing_chosen_sends_nothing(self) -> None:
         program = self.program()

@@ -14,6 +14,8 @@ from deepl import DeepLClient, DeepLException, DocumentTranslationException
 from file_dialog import open_files
 from search import remove_finished_temps
 
+TIMEOUT = 1800  # seconds that DeepL gets for one document
+
 
 def logger() -> None:
     """Configure basic logging to capture debug messages from the DeepL library."""
@@ -28,12 +30,9 @@ def clear_temps() -> None:
 
 
 def log_error(message: str) -> None:
-    """Print the message and add it to error_logs.txt, with the time.
-
-    The file keeps the encoding of the system, so that existing logs don't get a mix of two.
-    """
+    """Print the message and add it to errors.log, with the time."""
     print(message)
-    with Path("error_logs.txt").open("a", encoding="locale") as logs:
+    with Path("errors.log").open("a", encoding="utf-8") as logs:
         print(f"{message}\t{datetime.now(tz=UTC).astimezone()}", file=logs)
 
 
@@ -81,8 +80,9 @@ class App:
                 sleep(1.5)
                 print("Translating")
 
+                finished.unlink(missing_ok=True)  # version 2 of DeepL's package doesn't overwrite files
                 self.translator.translate_document_from_filepath(
-                    input_path=file_path, output_path=str(finished), target_lang="HU"
+                    input_path=file_path, output_path=str(finished), target_lang="HU", timeout_s=TIMEOUT
                 )
 
                 print("Translate Complete\n")
