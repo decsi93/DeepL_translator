@@ -28,17 +28,11 @@ jobs:
             const { owner, repo } = context.repo;
             const prNumber = context.issue.number;
             const headSha = context.payload.pull_request.head.sha;
-            const shortSha = headSha.slice(0, 7);
 
             const isCodeRabbit = (user) => {
               const login = (user?.login || '').toLowerCase();
               return login.startsWith('coderabbitai');
             };
-
-            const issueComments = await github.paginate(
-              github.rest.issues.listComments,
-              { owner, repo, issue_number: prNumber, per_page: 100 }
-            );
 
             const reviewComments = await github.paginate(
               github.rest.pulls.listReviewComments,
@@ -50,18 +44,13 @@ jobs:
               { owner, repo, pull_number: prNumber, per_page: 100 }
             );
 
-            const alreadyCommentedIssue = issueComments.some((c) => {
-              if (!isCodeRabbit(c.user)) return false;
-              const body = c.body || '';
-              return body.includes(headSha) || body.includes(shortSha);
-            });
-
+            // Only a review counts. CodeRabbit's summary also names a commit that it skipped.
             const alreadyCommentedReview =
               reviewComments.some((c) => isCodeRabbit(c.user) && c.commit_id === headSha) ||
               reviews.some((r) => isCodeRabbit(r.user) && r.commit_id === headSha);
 
-            if (alreadyCommentedIssue || alreadyCommentedReview) {
-              core.info(`CodeRabbit already has activity on ${headSha}; skipping.`);
+            if (alreadyCommentedReview) {
+              core.info(`CodeRabbit already reviewed ${headSha}; skipping.`);
               return;
             }
 
