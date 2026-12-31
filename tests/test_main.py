@@ -114,6 +114,12 @@ class Key(WithProgram):
 
 
 class Window(WithProgram):
+    def test_importing_the_program_opens_nothing(self) -> None:
+        program = self.program()
+        with mock.patch.dict(sys.modules, program.modules):
+            runpy.run_path(str(MAIN), run_name="main")
+        program.tk.Tk.assert_not_called()
+
     def test_its_size_follows_the_screen(self) -> None:
         program = self.program()
         program.run(DEEPL_API_KEY="made-up")

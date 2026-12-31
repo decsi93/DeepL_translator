@@ -38,7 +38,7 @@ jobs:
         run: python3 -W error -m compileall -q -f .
       - name: Run tests
         if: ${{ !cancelled() }}
-        run: python3 -W error -m pytest -W error tests
+        run: python3 -W error -X warn_default_encoding -m pytest -W error tests
       - name: Run Ruff
         if: ${{ !cancelled() }}
         run: |

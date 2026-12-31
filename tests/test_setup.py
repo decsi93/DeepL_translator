@@ -30,6 +30,10 @@ class Setup(unittest.TestCase):
         self.assertEqual({path.name for path in Path().iterdir()}, {"Raw", "Done", ".In_progress"})
         return run, output.getvalue()
 
+    def test_importing_it_creates_nothing(self) -> None:
+        runpy.run_path(str(SETUP), run_name="setup")
+        self.assertEqual(list(Path().iterdir()), [])
+
     def test_hides_only_the_folder_with_a_dot(self) -> None:
         run, output = self.start()
         run.assert_called_once()
