@@ -88,7 +88,7 @@ class Program:
         return [call.kwargs for call in self.client.translate_document_from_filepath.call_args_list]
 
     def log(self) -> str:
-        return (self.folder / "error_logs.txt").read_text(encoding="utf-8")
+        return (self.folder / "error_logs.txt").read_text(encoding="locale")
 
 
 class WithProgram(unittest.TestCase):

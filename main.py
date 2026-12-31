@@ -28,9 +28,12 @@ def clear_temps() -> None:
 
 
 def log_error(message: str) -> None:
-    """Print the message and add it to error_logs.txt, with the time."""
+    """Print the message and add it to error_logs.txt, with the time.
+
+    The file keeps the encoding of the system, so that existing logs don't get a mix of two.
+    """
     print(message)
-    with Path("error_logs.txt").open("a", encoding="utf-8") as logs:
+    with Path("error_logs.txt").open("a", encoding="locale") as logs:
         print(f"{message}\t{datetime.now(tz=UTC).astimezone()}", file=logs)
 
 

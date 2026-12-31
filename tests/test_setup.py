@@ -39,6 +39,7 @@ class Setup(unittest.TestCase):
         run.assert_called_once()
         self.assertEqual(run.call_args.args[0], [r"C:\Windows\System32\attrib.exe", "+h", ".In_progress"])
         self.assertEqual(run.call_args.kwargs["timeout"], 30)
+        self.assertTrue(run.call_args.kwargs["check"])  # without it, a failure of attrib goes unnoticed
         self.assertEqual(output, "")
 
     def test_leaves_existing_folders_alone(self) -> None:
