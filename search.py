@@ -1,102 +1,61 @@
-from os import listdir, path, getcwd
-from pymupdf import open as pdf_open
-from subprocess import run
-from platform import system
+"""Find, watermark and delete the documents that the translator works with."""
+
+from pathlib import Path
+
+from pymupdf import Document
 
 
-def search(search_keys: list):
+def search(search_keys: list[str]) -> list[str]:
+    """Search for PDF files in the folder Raw, based on a list of search keys.
+
+    Args:
+        search_keys: A list of file names or keywords to search for.
+
+    Returns:
+        A list of full paths to matching PDF files.
+
     """
-        Searches for PDF files in a specific directory based on a list of search keys.
+    source_pdfs = [f for f in (Path.cwd() / "Raw").iterdir() if f.name.endswith(".pdf")]  # Get only PDF files
+    return [str(file) for search_key in search_keys for file in source_pdfs if search_key in file.name]
 
-        Args:
-            search_keys: A list of file names or keywords to search for.
 
-        Returns:
-            A list of full paths to matching PDF files.
+def file_type(file_names: str, file_extension: str) -> list[str]:
+    """Split file names, add the extension where it is missing, and drop repeats.
+
+    Args:
+        file_names: One file name, or several separated by semicolons.
+        file_extension: The extension that every name gets, such as ".pdf".
+
+    Returns:
+        A sorted list of unique file names.
+
     """
-    results = []
-    source_pdfs = [f for f in listdir("Raw\\") if f.endswith(".pdf")]  # Get only PDF files
-
-    for search_key in search_keys:
-        for file_name in source_pdfs:
-            if search_key in file_name:  # Check if search key is in the filename
-                full_path = path.join(getcwd() + "\\Raw\\", file_name)
-                results.append(full_path)
-
-    return results
+    names = remove_trailing_semicolon(file_names).split(";")
+    return sorted({name if name.endswith(file_extension) else name + file_extension for name in names})
 
 
-def file_type(file_names, file_extension):
-    """
-        Processes a list of file names, handling trailing semicolons, adding missing '.pdf' extensions,
-        ensuring uniqueness, and sorting the final list.
-
-        Args:
-            file_names: A string or list containing file names (potentially separated by semicolons).
-
-        Returns:
-            A sorted list of unique PDF file paths.
-    """
-    semicolon_counter = 0
-    # Remove trailing semicolon if it exists
-    file_names = (remove_trailing_semicolon(file_names))
-
-    # Count semicolons to determine if separation is needed
-    for file_name in file_names:
-        for ch in file_name:
-            if ch == ";":
-                semicolon_counter += 1
-
-    # Split on semicolons if there are multiple file names
-    if semicolon_counter > 0:
-        file_names = file_names.split(";")
-    else:
-        # If no semicolons, convert the string to a list (assuming a single filename)
-        file_names = [file_names]
-
-    # Add '.pdf' extension if missing
-    file_names = [name if name.endswith(file_extension) else name + file_extension for name in file_names]
-
-    # Convert to set to ensure uniqueness, then back to a sorted list
-    return sorted(set(file_names))
+def remove_trailing_semicolon(names: str) -> str:
+    """Return the text without the semicolon at its end, if there is one."""
+    return names.removesuffix(";")
 
 
-def remove_trailing_semicolon(string_list):
-    """
-        Removes a trailing semicolon (';') from a string if it exists.
+def watermarking(document: str, watermark: str = "watermark.png") -> None:
+    """Put the watermark on every page of a PDF in .In_progress and save the result in Done."""
+    with Document(str(Path.cwd() / ".In_progress" / document)) as file:
+        for page in file:
+            # insert an image watermark from a file name to fit the page bounds
+            page.insert_image(page.bound(), filename=watermark, overlay=True)
 
-        Args:
-            string_list: The string to check and potentially modify.
-
-        Returns:
-            The string with the trailing semicolon removed if it existed, otherwise the original string.
-    """
-    if string_list.endswith(';'):
-        return string_list[:-1]  # Slice the string to remove the last character
-    else:
-        return string_list
+        file.save(str(Path.cwd() / "Done" / document))  # save the document with a new filename
 
 
-def watermarking(document, watermark="watermark.png"):
-    file = pdf_open(path.join(getcwd() + "\\.In_progress\\" + document))  # open a document
-
-    for page_index in range(len(file)):  # iterate over pdf pages
-        page = file[page_index]  # get the page
-        # insert an image watermark from a file name to fit the page bounds
-        page.insert_image(page.bound(), filename=watermark, overlay=True)
-
-    file.save(path.join(getcwd() + "\\Done\\" + document))  # save the document with a new filename
-
-
-def remove_finished_temps(file_path):
-    if system() == "Windows":
-        run(['del', file_path], shell=True, check=True)  # nosec B602 # del only exists in the shell; the app's own files; nosemgrep: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true
-    else:
-        run(['rm', file_path], check=True)
+def remove_finished_temps(file_path: Path) -> None:
+    """Delete the file."""
+    file_path.unlink()
 
 
 """
-test_files = 1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;17;18;19;20; 
+test_files = 1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;17;18;19;20;
 test_files = "1.pdf;2.pdf;3.pdf;5.pdf;6.pdf;7.pdf;9.pdf;10.pdf
 ;11.pdf;12.pdf;13.pdf;14.pdf;15.pdf;16.pdf;17.pdf;18.pdf;19.pdf;20.pdf;"
 

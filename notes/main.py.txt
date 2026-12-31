@@ -1,0 +1,61 @@
+Parts of main.py that were switched off, moved here unchanged. They need the names that main.py had at the time.
+
+processing = listdir(".In_progress\\")
+                for item in processing:
+                    watermarking(item)
+
+----
+
+status_thread = Thread(target=update_status())
+    status_thread.start()
+    
+
+----
+
+tk.Button(window, text="törlés", font=("airel", 14),
+          command=clear_temps, height=screen_size("w")//175,
+          width=screen_size("w")//100).pack()
+
+----
+
+class MockDocumentStatus:
+    done = False
+    seconds_remaining = 120
+
+
+def update_status():
+    global flag, MockDocumentStatus, doc_status
+
+    def update_and_check():
+        if not flag:
+            return  # Exit if flag is False
+
+        if not MockDocumentStatus.done:
+            msg = f"{MockDocumentStatus.seconds_remaining} másodperc van hátra"
+            doc_status.set(msg)  # Update the StringVar
+
+            # Update the label text using tkinter.after() for UI thread
+            window.after(0, lambda: doc_label.config(text=doc_status.get()))
+            print(doc_status.get())
+
+            MockDocumentStatus.seconds_remaining -= 2
+
+            if MockDocumentStatus.seconds_remaining <= 0:
+                MockDocumentStatus.done = True
+
+        # Schedule the next update after 2 seconds (adjust as needed)
+        if flag:
+            Timer(2, update_and_check).start()
+
+    # Start the initial update
+    update_and_check()
+
+
+doc_status = tk.StringVar()
+doc_label = tk.Label(window, text="")
+doc_label.pack()
+
+----
+
+# finished = path.join(getcwd() + "\\.In_progress\\HU_" + path.basename(file_path))
+# clear_temps()

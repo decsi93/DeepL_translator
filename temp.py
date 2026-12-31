@@ -1,51 +1,51 @@
-import pysrt
+"""Turn subtitle files into PDFs, which DeepL can translate, and back."""
+
+import re
+from pathlib import Path
+
+from PyPDF2 import PdfReader
+from pysrt import SubRipFile
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
-from PyPDF2 import PdfReader
-import re
-from os import listdir
+
+MARGIN = 40
+LINE_HEIGHT = 20
+BLOCK_LINES = 3  # a subtitle has a number, its times and at least one line of text
 
 
-def srt_to_pdf(srt_file, pdf_file):
-    subtitles = pysrt.open(srt_file)
-    c = canvas.Canvas(pdf_file, pagesize=letter)
-    width, height = letter
+def srt_to_pdf(srt_file: Path, pdf_file: Path) -> None:
+    """Write the subtitles to a PDF, one line of the file per line."""
+    c = canvas.Canvas(str(pdf_file), pagesize=letter)
+    _, height = letter
     c.setFont("Helvetica", 12)
 
-    y = height - 40
-    for subtitle in subtitles:
+    y = height - MARGIN
+    for subtitle in SubRipFile.open(str(srt_file)):
         text = f"{subtitle.index}\n{subtitle.start} --> {subtitle.end}\n{subtitle.text}\n\n"
-        for line in text.split('\n'):
-            if y < 40:
+        for line in text.split("\n"):
+            if y < MARGIN:
                 c.showPage()
                 c.setFont("Helvetica", 12)
-                y = height - 40
-            c.drawString(40, y, line)
-            y -= 20
+                y = height - MARGIN
+            c.drawString(MARGIN, y, line)
+            y -= LINE_HEIGHT
 
     c.save()
 
 
-def pdf_to_srt(pdf_file, srt_file):
-    reader = PdfReader(pdf_file)
-    content = ""
-    for page in reader.pages:
-        content += page.extract_text() + "\n"
+def pdf_to_srt(pdf_file: Path, srt_file: Path) -> None:
+    """Write the subtitles in a PDF back to a subtitle file."""
+    content = "".join(page.extract_text() + "\n" for page in PdfReader(str(pdf_file)).pages)
 
-    subtitle_blocks = re.split(r'\n\s*\n', content.strip())
-    with open(srt_file, 'w') as f:
-        for block in subtitle_blocks:
-            lines = block.strip().split('\n')
-            if len(lines) < 3:
+    with srt_file.open("w", encoding="utf-8") as f:
+        for block in re.split(r"\n\s*\n", content.strip()):
+            lines = block.strip().split("\n")
+            if len(lines) < BLOCK_LINES:
                 continue
-            index = lines[0].strip()
-            timecodes = lines[1].strip()
-            text = '\n'.join(lines[2:]).strip()
-            f.write(f"{index}\n{timecodes}\n{text}\n\n")
+            index, timecodes, *text = lines
+            f.write(f"{index.strip()}\n{timecodes.strip()}\n{'\n'.join(text).strip()}\n\n")
 
 
-# Example usage
-srts = listdir("Raw\\srts\\")
-for srt in srts:
-    srt_to_pdf(srt_file=f"Raw\\srts\\{srt}", pdf_file=f"Raw\\{srt}.pdf")
-# pdf_to_srt("output.pdf", "converted.srt")
+if __name__ == "__main__":
+    for srt in Path("Raw", "srts").iterdir():
+        srt_to_pdf(srt_file=srt, pdf_file=Path("Raw", f"{srt.name}.pdf"))

@@ -1,10 +1,14 @@
 """Tests for search.py.
 
-    python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests
 """
+
+import contextlib
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -13,32 +17,57 @@ with mock.patch.dict(sys.modules, pymupdf=mock.Mock()):  # only watermarking nee
 
 
 class FileType(unittest.TestCase):
-    def test_one_name(self):
+    def test_one_name(self) -> None:
         self.assertEqual(search.file_type("manual", ".pdf"), ["manual.pdf"])
         self.assertEqual(search.file_type("manual.pdf;", ".pdf"), ["manual.pdf"])
 
-    def test_several_names_without_repeats(self):
+    def test_several_names_without_repeats(self) -> None:
         self.assertEqual(search.file_type("b.pdf;a.pdf;b.pdf;", ".pdf"), ["a.pdf", "b.pdf"])
 
-    def test_every_name_gets_the_extension(self):
+    def test_every_name_gets_the_extension(self) -> None:
         self.assertEqual(search.file_type("a;b;c", ".pdf"), ["a.pdf", "b.pdf", "c.pdf"])
 
 
-class Search(unittest.TestCase):
-    def test_finds_pdfs_by_part_of_the_name(self):
-        with mock.patch.object(search, "listdir", return_value=["gbx370.pdf", "gbx370.docx", "wcp1a.pdf"]):
-            found = search.search(["gbx"])
-            self.assertEqual(len(found), 1)
-            self.assertTrue(found[0].endswith("gbx370.pdf"))
-            self.assertEqual(search.search(["nothing"]), [])
+class InFolder(unittest.TestCase):
+    """Every test runs in an empty folder of its own."""
+
+    @override
+    def setUp(self) -> None:
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(contextlib.chdir(folder))
+        self.folder = Path.cwd()
 
 
-class RemoveFinishedTemps(unittest.TestCase):
-    def test_uses_the_command_of_the_system(self):
-        for system, command in (("Windows", "del"), ("Linux", "rm")):
-            with mock.patch.object(search, "system", return_value=system), mock.patch.object(search, "run") as run:
-                search.remove_finished_temps("x.pdf")
-            self.assertEqual(run.call_args.args[0], [command, "x.pdf"])
+class Search(InFolder):
+    def test_finds_pdfs_by_part_of_the_name(self) -> None:
+        raw = self.folder / "Raw"
+        raw.mkdir()
+        for name in ("gbx370.pdf", "gbx370.docx", "wcp1a.pdf"):
+            (raw / name).touch()
+        self.assertEqual(search.search(["gbx"]), [str(raw / "gbx370.pdf")])
+        self.assertEqual(search.search(["nothing"]), [])
+
+
+class Watermarking(InFolder):
+    def test_marks_every_page_and_saves_in_done(self) -> None:
+        pages = [mock.Mock(), mock.Mock()]
+        document = mock.MagicMock()
+        document.__enter__.return_value = document
+        document.__iter__.return_value = iter(pages)
+        with mock.patch.object(search, "Document", return_value=document) as opened:
+            search.watermarking("a.pdf")
+        opened.assert_called_once_with(str(self.folder / ".In_progress" / "a.pdf"))
+        for page in pages:
+            page.insert_image.assert_called_once_with(page.bound(), filename="watermark.png", overlay=True)
+        document.save.assert_called_once_with(str(self.folder / "Done" / "a.pdf"))
+
+
+class RemoveFinishedTemps(InFolder):
+    def test_deletes_only_that_file(self) -> None:
+        for name in ("x & y.pdf", "z.pdf"):
+            (self.folder / name).touch()
+        search.remove_finished_temps(Path("x & y.pdf"))
+        self.assertEqual([path.name for path in self.folder.iterdir()], ["z.pdf"])
 
 
 if __name__ == "__main__":

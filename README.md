@@ -11,3 +11,7 @@ The program reads your DeepL API key from the environment variable `DEEPL_API_KE
     setx DEEPL_API_KEY "your key"
 
 Never put the key in a file of this repo: it is public.
+
+The program needs version 1.21 or newer of the `deepl` package:
+
+    python -m pip install --upgrade deepl

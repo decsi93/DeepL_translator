@@ -1,208 +1,134 @@
+"""A window that lets DeepL translate documents into Hungarian."""
+
 import tkinter as tk
-from tkinter import messagebox
-from file_dialog import open_files
-from time import sleep
-from datetime import datetime
-from logging import basicConfig, getLogger, DEBUG
-from deepl import Translator, DocumentTranslationException, DeepLException
-from os import path, getcwd, listdir, environ
-from search import watermarking, remove_finished_temps  # noqa: F401 (for the part that is switched off below)
+from datetime import UTC, datetime
+from logging import DEBUG, basicConfig, getLogger
+from os import environ
+from pathlib import Path
 from threading import Thread
+from time import sleep
+from tkinter import messagebox
 
-flag = False
+from deepl import DeepLClient, DeepLException, DocumentTranslationException
 
-
-def screen_size(parameter):
-    """
-        Gets the screen width or height using a hidden Tkinter window.
-
-        Args:
-            parameter: "w" for width, "h" for height.
-
-        Returns:
-            The screen width or height as an integer.
-    """
-    root = tk.Tk()
-    root.withdraw()
-
-    if parameter == "w":
-        width = root.winfo_screenwidth()
-        root.destroy()
-        return width
-
-    elif parameter == "h":
-        height = root.winfo_screenheight()
-        root.destroy()
-        return height
-
-    root.destroy()
+from file_dialog import open_files
+from search import remove_finished_temps
 
 
-# Create main window
-window = tk.Tk()
-window.title("DeepL Translator")
-window.geometry(f"{screen_size("w")//2}x{screen_size("h")//4}")  # Use integer division for window size
-
-
-# Initialize translator
-api_key = environ.get("DEEPL_API_KEY")
-if not api_key:
-    messagebox.showerror("DeepL Translator", "Nincs beállítva a DEEPL_API_KEY környezeti változó. Lásd: README.md")
-    raise SystemExit("DEEPL_API_KEY is not set, see README.md")
-translator = Translator(api_key)
-
-print(translator.get_usage())
-
-
-def logger():
-    # Configures basic logging to capture debug messages from the DeepL library.
+def logger() -> None:
+    """Configure basic logging to capture debug messages from the DeepL library."""
     basicConfig()
     getLogger("DeepL").setLevel(DEBUG)
 
 
-def clear_temps():
-    temps = listdir(".In_progress")
-    for temp in temps:
-        remove_finished_temps(".In_progress\\" + temp)
+def clear_temps() -> None:
+    """Delete the files in .In_progress."""
+    for temp in Path(".In_progress").iterdir():
+        remove_finished_temps(temp)
 
 
-def translate():
-    def task():
-        """
-            Attempts to translate the provided PDF paths using the DeepL API.
+def log_error(message: str) -> None:
+    """Print the message and add it to error_logs.txt, with the time."""
+    print(message)
+    with Path("error_logs.txt").open("a", encoding="utf-8") as logs:
+        print(f"{message}\t{datetime.now(tz=UTC).astimezone()}", file=logs)
 
-            Handles DocumentTranslationException and DeepLException errors and logs them with timestamps.
-        """
-        global after_var, during_var, flag
-        flag = True
 
+class App:
+    """The contents of the window: a button that starts a translation, and what went wrong."""
+
+    def __init__(self, window: tk.Tk, translator: DeepLClient) -> None:
+        """Fill the window."""
+        self.translator = translator
+        width = window.winfo_screenwidth()
+
+        # Input path section with labels and entry field
+        tk.Label(window, text="Válaszd ki a fordítandó dokumentumokat", font=("ariel", 13)).pack()
+
+        # Translate button
+        tk.Button(
+            window,
+            text="Tallózás",
+            font=("airel", 14),
+            command=self.start,
+            height=width // 350,
+            width=width // 200,
+        ).pack()
+
+        # Error display (after)
+        self.after_var = tk.StringVar()
+        tk.Label(window, textvariable=self.after_var).pack()
+
+        # Error display (during)
+        self.during_var = tk.StringVar()
+        tk.Label(window, textvariable=self.during_var).pack()
+
+    def start(self) -> None:
+        """Translate in the background, so that the window keeps responding."""
+        Thread(target=self.translate).start()
+
+    def translate(self) -> None:
+        """Let the user choose documents and translate them. Show and log what DeepL refuses."""
         try:
             logger()
-            # Get the list of PDF paths from the search function (assuming it returns a list)
             paths = open_files()
-            while paths is None:
-                sleep(1)
-            if paths is not None:
-                print("Initiating")
-                for file_path in paths:
+            print("Initiating")
+            for file_path in paths:
+                finished = Path.cwd() / "Done" / f"HU_{Path(file_path).name}"
+                sleep(1.5)
+                print("Translating")
 
-                    # finished = path.join(getcwd() + "\\.In_progress\\HU_" + path.basename(file_path))
-                    finished = path.join(getcwd() + "\\Done\\HU_" + path.basename(file_path))
-                    sleep(1.5)
-                    print("Translating")
+                self.translator.translate_document_from_filepath(
+                    input_path=file_path, output_path=str(finished), target_lang="HU"
+                )
 
-                    translator.translate_document_from_filepath(input_path=file_path, output_path=finished,
-                                                                target_lang="HU")
+                print("Translate Complete\n")
+                print(self.translator.get_usage())
 
-                    print("Translate Complete\n")
-                    print(translator.get_usage())
+            sleep(1)
 
-                """processing = listdir(".In_progress\\")
-                for item in processing:
-                    watermarking(item)
-"""
-                sleep(1)
-                # clear_temps()
-
-                print("\nFinished\n")
-                print(translator.get_usage())
+            print("\nFinished\n")
+            print(self.translator.get_usage())
 
         except DocumentTranslationException as error:
-            handle_errors(error, "UTÁN")
+            self.failed_after_upload(error)
 
         except DeepLException as error:
-            handle_errors(error, "KÖZBEN")
+            self.failed_during_upload(error)
 
-    translation_thread = Thread(target=task)
-    translation_thread.start()
+    def failed_after_upload(self, error: DocumentTranslationException) -> None:
+        """Show the error, and log it with what DeepL needs to find the document again."""
+        message = f"Hiba történt feltöltés UTÁN: {error}"
+        self.after_var.set(message)
+        handle = error.document_handle
+        if handle is not None:
+            message += f"id: {handle.document_id}, key: {handle.document_key}"
+        log_error(message)
 
-    """status_thread = Thread(target=update_status())
-    status_thread.start()
-    """
-
-
-def handle_errors(error, when):
-    global flag
-    flag = False
-    if when == "UTÁN":
-        doc_id = error.document_handle.document_id
-        doc_key = error.document_handle.document_key
-        after_var.set(f"Hiba történt feltöltés UTÁN: {error}")
-        after = after_var.get()
-        after += f"id: {doc_id}, key: {doc_key}"
-        print(after)
-        logs = open("error_logs.txt", "a")
-        print(f"{after}\t{datetime.now()}", file=logs)  # Use datetime.now() for current time
-        logs.close()
-
-    elif when == "KÖZBEN":
-        during_var.set(f"Hiba történt feltöltés KÖZBEN: {error}")
-        during = during_var.get()
-        print(during)
-        logs = open("error_logs.txt", "a")
-        print(f"{during}\t{datetime.now()}", file=logs)
-        logs.close()
+    def failed_during_upload(self, error: DeepLException) -> None:
+        """Show and log the error."""
+        message = f"Hiba történt feltöltés KÖZBEN: {error}"
+        self.during_var.set(message)
+        log_error(message)
 
 
-# Input path section with labels and entry field
-tk.Label(window, text="Válaszd ki a fordítandó dokumentumokat", font=("ariel", 13)).pack()
+def main() -> None:
+    """Open the window, or say that the key is missing."""
+    window = tk.Tk()
+    window.title("DeepL Translator")
+    window.geometry(f"{window.winfo_screenwidth() // 2}x{window.winfo_screenheight() // 4}")
 
-# Translate button
-tk.Button(window, text="Tallózás", font=("airel", 14), command=translate, height=screen_size("w")//350,
-          width=screen_size("w")//200).pack()
+    api_key = environ.get("DEEPL_API_KEY")
+    if not api_key:
+        messagebox.showerror("DeepL Translator", "Nincs beállítva a DEEPL_API_KEY környezeti változó. Lásd: README.md")
+        message = "DEEPL_API_KEY is not set, see README.md"
+        raise SystemExit(message)
+    translator = DeepLClient(api_key)
+    print(translator.get_usage())
 
-
-"""tk.Button(window, text="törlés", font=("airel", 14),
-          command=clear_temps, height=screen_size("w")//175,
-          width=screen_size("w")//100).pack()
-"""
-
-# Error display (after)
-after_var = tk.StringVar()
-tk.Label(window, textvariable=after_var).pack()
-
-# Error display (during)
-during_var = tk.StringVar()
-tk.Label(window, textvariable=during_var).pack()
-
-"""
-class MockDocumentStatus:
-    done = False
-    seconds_remaining = 120
+    App(window, translator)
+    window.mainloop()
 
 
-def update_status():
-    global flag, MockDocumentStatus, doc_status
-
-    def update_and_check():
-        if not flag:
-            return  # Exit if flag is False
-
-        if not MockDocumentStatus.done:
-            msg = f"{MockDocumentStatus.seconds_remaining} másodperc van hátra"
-            doc_status.set(msg)  # Update the StringVar
-
-            # Update the label text using tkinter.after() for UI thread
-            window.after(0, lambda: doc_label.config(text=doc_status.get()))
-            print(doc_status.get())
-
-            MockDocumentStatus.seconds_remaining -= 2
-
-            if MockDocumentStatus.seconds_remaining <= 0:
-                MockDocumentStatus.done = True
-
-        # Schedule the next update after 2 seconds (adjust as needed)
-        if flag:
-            Timer(2, update_and_check).start()
-
-    # Start the initial update
-    update_and_check()
-
-
-doc_status = tk.StringVar()
-doc_label = tk.Label(window, text="")
-doc_label.pack()
-"""
-
-# Run the main event loop
-window.mainloop()
+if __name__ == "__main__":
+    main()
