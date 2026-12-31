@@ -4,13 +4,21 @@ on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    - cron: '37 5 * * *' # every day
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request stops the run for the previous one. Other runs have a group of their own.
+concurrency:
+  group: security-audit-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true # Checkov silently skips a file that has an expression here
+
 jobs:
   secrets-and-code-scan:
+    name: secrets-and-code-scan # GitHub's rules for the default branch require this name
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code (full history for secrets)
@@ -38,7 +46,7 @@ jobs:
             -e GIT_CONFIG_KEY_0=safe.directory \
             -e GIT_CONFIG_VALUE_0=/src \
             semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 \
-            semgrep scan --error --strict --metrics=off \
+            semgrep scan --error --strict --disable-nosem --metrics=off \
             --config p/ci --config p/default --config p/python
 
       # Finds anything shaped like a secret, in every commit since this check was added.
@@ -50,7 +58,7 @@ jobs:
             -e GIT_CONFIG_KEY_0=safe.directory \
             -e GIT_CONFIG_VALUE_0=/src \
             ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-            git . --log-opts="--diff-merges=first-parent e734529613acdbb1f0359939b09c9196dcf7814a..HEAD" --redact --verbose --no-banner
+            git . --log-opts="--diff-merges=first-parent e734529613acdbb1f0359939b09c9196dcf7814a..HEAD" --redact --verbose --no-banner --ignore-gitleaks-allow
 
       # The next three check these workflow files.
       - name: Run zizmor
@@ -60,7 +68,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src" -w /src -e GH_TOKEN \
             ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 \
-            --no-progress .github/workflows
+            --no-progress --persona pedantic .github/workflows
 
       - name: Run Checkov
         if: ${{ !cancelled() }}

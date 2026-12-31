@@ -1,3 +1,20 @@
-extend-exclude = ["test.py"] # loose notes, not part of the program
-# Real mistakes only, such as undefined names and unused imports. No style rules.
-lint.select = ["E9", "F"]
+# Every rule that Ruff has, and no warnings (rule 10 of Holzmann's "The Power of Ten").
+target-version = "py312"
+line-length = 120
+lint.select = ["ALL"]
+lint.ignore = [
+    "COM812", # clashes with Ruff's own formatter
+    "CPY001", # asks for a copyright notice in every file
+    "D203", # contradicts D211
+    "D213", # contradicts D212
+    "S603", # flags every program that is started, safe or not
+    "T201", # these programs talk to their user through print
+]
+
+[lint.per-file-ignores]
+"tests/*" = [
+    "D", # the names of the tests say what they test
+    "INP001", # the tests are no package
+    "PT009", # asks for pytest's assert, but these are unittest tests
+    "PT027", # the same for assertRaises
+]

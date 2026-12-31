@@ -4,19 +4,22 @@ on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    - cron: '17 5 * * *' # every day
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a pull request stops the run of the one before it.
+# A new push to a pull request stops the run for the previous one. Other runs have a group of their own.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true # Checkov silently skips a file that has an expression here
 
 jobs:
-  # The tests need none of the program's packages: the window, DeepL and PDFs are stand-ins.
+  # The tests need none of the program's packages: the window, DeepL and PDFs are stand-ins. mypy reads some for their types.
   python:
+    name: python # GitHub's rules for the default branch require this name
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,12 +33,28 @@ jobs:
           python-version: '3.15'
       - name: Install the tools
         run: python3 -m pip install --quiet --require-hashes -r .github/python-tools.txt
+      # From here on: every warning is on, and a single one fails the run (rule 10 of Holzmann's "The Power of Ten").
+      - name: Compile every file
+        run: python3 -W error -m compileall -q -f .
       - name: Run tests
-        run: python3 -m pytest tests
+        if: ${{ !cancelled() }}
+        run: python3 -W error -m pytest -W error tests
       - name: Run Ruff
         if: ${{ !cancelled() }}
-        run: ruff check .
-      # Medium and high only: the low ones flag every program that is started.
+        run: |
+          ruff check --ignore-noqa .
+          ruff format --check .
+      - name: Run mypy
+        if: ${{ !cancelled() }}
+        run: mypy .
+      # Without B404 and B603, which flag every program that is started, safe or not.
       - name: Run Bandit
         if: ${{ !cancelled() }}
-        run: bandit -r . -ll -x ./tests
+        run: bandit -r . --ignore-nosec -s B404,B603 -x ./tests
+      # A warning is solved in the code, not hidden. The brackets keep this line from finding itself.
+      - name: Refuse comments that hide a warning
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          git grep -niE '#.*([n]oqa|type: *[i]gnore|[m]ypy:|[f]mt: *(off|skip)|[n]osec|[n]osem|[g]itleaks:allow|no [c]over|[p]ylint:|[l]gtm|[c]odeql\[|[z]izmor: *ignore|[c]heckov:skip|[s]hellcheck disable)' -- '*.py' '*.pyi' .github || status=$?
+          [ "$status" -eq 1 ] # 0 means found, and more than 1 that the search itself failed
