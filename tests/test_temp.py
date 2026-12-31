@@ -16,20 +16,32 @@ PAGE_HEIGHT = 792
 
 
 class Subtitles(unittest.TestCase):
-    def start(self, name: str, *subtitles: SimpleNamespace, pages: tuple[str, ...] = ()) -> dict[str, mock.Mock]:
+    def start(
+        self, name: str, *subtitles: SimpleNamespace, pages: tuple[str | mock.Mock, ...] = ()
+    ) -> dict[str, mock.Mock]:
         """Runs temp.py. Its names are returned, and the stand-in for the PDF that it writes as "pdf"."""
         pdf = mock.Mock()
-        texts = [SimpleNamespace(extract_text=mock.Mock(return_value=page)) for page in pages]
+        self.canvas = mock.Mock(return_value=pdf)
+        self.open = mock.Mock(side_effect=lambda name: self.read(name, subtitles))
+        texts = [
+            SimpleNamespace(extract_text=mock.Mock(return_value=page)) if isinstance(page, str) else page
+            for page in pages
+        ]
         modules = {
             "PyPDF2": SimpleNamespace(PdfReader=mock.Mock(return_value=SimpleNamespace(pages=texts))),
-            "pysrt": SimpleNamespace(SubRipFile=mock.Mock(open=mock.Mock(return_value=subtitles))),
+            "pysrt": SimpleNamespace(SubRipFile=mock.Mock(open=self.open)),
             "reportlab": mock.Mock(),
             "reportlab.lib": mock.Mock(),
             "reportlab.lib.pagesizes": SimpleNamespace(letter=(612, PAGE_HEIGHT)),
-            "reportlab.pdfgen": SimpleNamespace(canvas=SimpleNamespace(Canvas=mock.Mock(return_value=pdf))),
+            "reportlab.pdfgen": SimpleNamespace(canvas=SimpleNamespace(Canvas=self.canvas)),
         }
         with mock.patch.dict("sys.modules", modules):
             return {**runpy.run_path(str(FOLDER / "temp.py"), run_name=name), "pdf": pdf}
+
+    def read(self, name: str, subtitles: tuple[SimpleNamespace, ...]) -> tuple[SimpleNamespace, ...]:
+        """Stands in for pysrt, which reads UTF-8."""
+        Path(name).read_text(encoding="utf-8")
+        return subtitles
 
     def test_loading_it_converts_nothing(self) -> None:
         self.start("temp")["pdf"].save.assert_not_called()
@@ -52,6 +64,19 @@ class Subtitles(unittest.TestCase):
             ],
         )
         names["pdf"].save.assert_called_once_with()
+        self.open.assert_called_once_with(str(Path("Raw", "srts", "a.srt")))
+        self.canvas.assert_called_once_with(str(Path("Raw", "a.srt.pdf")), pagesize=(612, PAGE_HEIGHT))
+
+    def test_files_that_cannot_be_read_are_named_and_the_others_converted(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+            Path("Raw", "srts", "folder").mkdir(parents=True)
+            Path("Raw", "srts", "good.srt").touch()
+            for name in ("a.srt", "z.srt"):
+                Path("Raw", "srts", name).write_bytes("ő".encode("cp1250"))
+            with self.assertRaises(SystemExit) as stopped:
+                self.start("__main__")
+        self.assertEqual(sorted(line.split(":")[0] for line in str(stopped.exception).splitlines()), ["a.srt", "z.srt"])
+        self.canvas.return_value.save.assert_called_once_with()
 
     def test_a_full_page_is_followed_by_a_new_one(self) -> None:
         subtitle = SimpleNamespace(index=1, start="0:01", end="0:02", text="\n".join("x" * 40))
@@ -67,11 +92,24 @@ class Subtitles(unittest.TestCase):
     def test_a_pdf_becomes_a_subtitle_file_again(self) -> None:
         names = self.start("temp", pages=("1\n0:01 --> 0:02\nJó\nnapot\n", "\nno subtitle\n\n2 \n 0:03 --> 0:04\nő"))
         with tempfile.TemporaryDirectory() as folder:
-            target = Path(folder, "a.srt")
-            names["pdf_to_srt"](Path("a.pdf"), target)
+            source, target = Path(folder, "a.pdf"), Path(folder, "a.srt")
+            source.touch()
+            names["pdf_to_srt"](source, target)
             self.assertEqual(
                 target.read_text(encoding="utf-8"), "1\n0:01 --> 0:02\nJó\nnapot\n\n2\n0:03 --> 0:04\nő\n\n"
             )
+
+    def test_a_pdf_that_cannot_be_read_leaves_the_subtitle_file_alone(self) -> None:
+        broken = mock.Mock(extract_text=mock.Mock(side_effect=ValueError("not a PDF")))
+        names = self.start("temp", pages=(broken,))
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder, "a.pdf"), Path(folder, "a.srt")
+            target.write_text("earlier", encoding="utf-8")
+            for error in (FileNotFoundError, ValueError):  # it isn't there; then it is, but can't be read
+                with self.assertRaises(error):
+                    names["pdf_to_srt"](source, target)
+                source.touch()
+            self.assertEqual(target.read_text(encoding="utf-8"), "earlier")
 
 
 class OpenFiles(unittest.TestCase):
@@ -80,6 +118,7 @@ class OpenFiles(unittest.TestCase):
             dialog = mock.Mock(askopenfilenames=mock.Mock(return_value=answer))
             with mock.patch.dict("sys.modules", tkinter=SimpleNamespace(filedialog=dialog)):
                 self.assertEqual(runpy.run_path(str(FOLDER / "file_dialog.py"))["open_files"](), files)
+            self.assertEqual(dialog.askopenfilenames.call_args.kwargs["initialdir"], "Raw")
 
 
 if __name__ == "__main__":

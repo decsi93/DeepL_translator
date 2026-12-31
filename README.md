@@ -15,3 +15,6 @@ Never put the key in a file of this repo: it is public.
 The program needs version 1.22 or newer of the `deepl` package:
 
     python -m pip install --upgrade deepl
+
+# Errors
+What goes wrong during a translation is shown in the window and added to `errors.log`, in the folder that the program runs in. Each line has the message and the local time. If DeepL already has the document, the line also has the id and the key that DeepL gave it: keep the file to yourself. The older `error_logs.txt` isn't used any more.

@@ -12,44 +12,70 @@ concurrency:
   cancel-in-progress: true # Checkov silently skips a file that has an expression here
 
 jobs:
-  trigger-coderabbit:
-    name: trigger-coderabbit
+  # Passes once CodeRabbit has reviewed the newest commit. Its own check can't be required instead: it says "skipped"
+  # until somebody asks for a review, and GitHub counts that as passed. What CodeRabbit asks to change isn't looked at
+  # here, because a change request blocks merging by itself.
+  coderabbit-reviewed:
+    name: coderabbit-reviewed
     runs-on: ubuntu-latest
-    # Optional: skip fork PRs if you don't want external contributors triggering reviews
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 25
+    permissions:
+      checks: read # to see whether CodeRabbit has finished
 
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
+        env:
           # CodeRabbit doesn't react to comments of the github-actions bot, so this comments as the token's owner.
           # A fine-grained token: these repositories only, "Pull requests: read and write", nothing else.
-          github-token: ${{ secrets.CODERABBIT_TRIGGER_TOKEN }}
+          TRIGGER_TOKEN: ${{ secrets.CODERABBIT_TRIGGER_TOKEN }}
+        with:
+          retries: 3
           script: |
+            const APP = 347564; // CodeRabbit's number at GitHub. Any other workflow could call its check CodeRabbit.
+            const SECONDS = 30;
+            const ROUNDS = 40; // 20 minutes; a review takes about 4
             const { owner, repo } = context.repo;
-            const prNumber = context.issue.number;
-            const headSha = context.payload.pull_request.head.sha;
+            const ref = context.payload.pull_request.head.sha;
 
-            const isCodeRabbit = (user) => {
-              const login = (user?.login || '').toLowerCase();
-              return login.startsWith('coderabbitai');
+            const newest = async () => {
+              const { data } = await github.rest.checks.listForRef(
+                { owner, repo, ref, app_id: APP, check_name: 'CodeRabbit', filter: 'all', per_page: 100 }
+              );
+              const runs = data.check_runs.filter((run) => run.conclusion !== 'skipped');
+              return runs.sort((a, b) => a.id - b.id).at(-1);
             };
 
-            const reviews = await github.paginate(
-              github.rest.pulls.listReviews,
-              { owner, repo, pull_number: prNumber, per_page: 100 }
-            );
-
-            // Only a review counts. CodeRabbit's summary also names a commit that it skipped,
-            // and GitHub moves comments on lines to the newest commit.
-            if (reviews.some((r) => isCodeRabbit(r.user) && r.commit_id === headSha)) {
-              core.info(`CodeRabbit already reviewed ${headSha}; skipping.`);
+            const before = await newest();
+            if (before?.conclusion === 'success') {
+              core.info(`CodeRabbit has already reviewed ${ref}.`);
               return;
             }
 
-            await github.rest.issues.createComment({
-              owner,
-              repo,
-              issue_number: prNumber,
-              body: `@coderabbitai review`
-            });
-            core.info(`Posted @coderabbitai review for ${headSha}.`);
+            const finished = before?.status === 'completed';
+            if (!before || finished) {
+              if (!process.env.TRIGGER_TOKEN) {
+                core.setFailed('No token to ask with, as in pull requests from forks. ' +
+                  'Comment "@coderabbitai review", and run this job again after the review.');
+                return;
+              }
+              // After a failed review, a plain "review" can be answered with "already reviewed".
+              const body = finished ? '@coderabbitai full review' : '@coderabbitai review';
+              await getOctokit(process.env.TRIGGER_TOKEN).rest.issues.createComment(
+                { owner, repo, issue_number: context.issue.number, body }
+              );
+              core.info(`Asked CodeRabbit to review ${ref}.`);
+            }
+
+            for (let round = 0; round < ROUNDS; round++) {
+              await new Promise((resolve) => setTimeout(resolve, SECONDS * 1000));
+              const run = await newest();
+              if (run?.status !== 'completed' || (finished && run.id === before.id)) continue;
+              if (run.conclusion === 'success') {
+                core.info(`CodeRabbit has reviewed ${ref}.`);
+              } else {
+                core.setFailed(`CodeRabbit's check ended as ${run.conclusion}: ${run.output?.title}`);
+              }
+              return;
+            }
+            core.setFailed(`CodeRabbit hasn't reviewed ${ref} within ${ROUNDS * SECONDS / 60} minutes. ` +
+              'Its comment on the pull request says when the next review is possible. Run this job again after that.');

@@ -2,8 +2,9 @@
 
 import tkinter as tk
 from datetime import UTC, datetime
+from errno import ENOENT
 from logging import DEBUG, basicConfig, getLogger
-from os import environ
+from os import environ, strerror
 from pathlib import Path
 from threading import Thread
 from time import sleep
@@ -70,20 +71,16 @@ class App:
         Thread(target=self.translate).start()
 
     def translate(self) -> None:
-        """Let the user choose documents and translate them. Show and log what DeepL refuses."""
+        """Let the user choose documents and translate them. Show and log what goes wrong."""
         try:
             logger()
             paths = open_files()
             print("Initiating")
             for file_path in paths:
-                finished = Path.cwd() / "Done" / f"HU_{Path(file_path).name}"
                 sleep(1.5)
                 print("Translating")
 
-                finished.unlink(missing_ok=True)  # version 2 of DeepL's package doesn't overwrite files
-                self.translator.translate_document_from_filepath(
-                    input_path=file_path, output_path=str(finished), target_lang="HU", timeout_s=TIMEOUT
-                )
+                self.translate_document(Path(file_path))
 
                 print("Translate Complete\n")
                 print(self.translator.get_usage())
@@ -98,6 +95,23 @@ class App:
 
         except DeepLException as error:
             self.failed_during_upload(error)
+
+        except OSError as error:
+            message = f"Hiba történt: {error}"
+            self.during_var.set(message)
+            log_error(message)
+
+    def translate_document(self, document: Path) -> None:
+        """Translate the document into Done. An earlier translation stays there until the new one is complete."""
+        if not document.is_file():
+            raise FileNotFoundError(ENOENT, strerror(ENOENT), str(document))
+        finished = Path.cwd() / "Done" / f"HU_{document.name}"
+        partial = finished.with_stem(f"{finished.stem}.partial")  # the ending tells DeepL the format
+        partial.unlink(missing_ok=True)  # version 2 of DeepL's package doesn't overwrite files
+        self.translator.translate_document_from_filepath(
+            input_path=str(document), output_path=str(partial), target_lang="HU", timeout_s=TIMEOUT
+        )
+        partial.replace(finished)
 
     def failed_after_upload(self, error: DocumentTranslationException) -> None:
         """Show the error, and log it with what DeepL needs to find the document again."""

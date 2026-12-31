@@ -39,6 +39,7 @@ class Setup(unittest.TestCase):
         run.assert_called_once()
         self.assertEqual(run.call_args.args[0], [r"C:\Windows\System32\attrib.exe", "+h", ".In_progress"])
         self.assertEqual(run.call_args.kwargs["timeout"], 30)
+        self.assertNotIn("shell", run.call_args.kwargs)
         self.assertTrue(run.call_args.kwargs["check"])  # without it, a failure of attrib goes unnoticed
         self.assertEqual(output, "")
 
@@ -46,6 +47,10 @@ class Setup(unittest.TestCase):
         self.start()
         run, _ = self.start()
         run.assert_not_called()
+
+    def test_what_attrib_said_is_printed(self) -> None:
+        _, output = self.start(subprocess.CalledProcessError(1, "attrib", "nothing changed", "denied"))
+        self.assertEqual(output.splitlines()[1:], ["Output: nothing changed", "Error: denied"])
 
     def test_a_folder_that_cannot_be_hidden_is_reported(self) -> None:
         for error in (

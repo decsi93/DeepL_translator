@@ -9,9 +9,10 @@ import os
 import runpy
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -39,13 +40,19 @@ class AtOnce:
 
 
 class Program:
-    """main.py in an empty folder. The user chooses these files and DeepL answers with this error."""
+    """main.py in a folder with these files, which the user chooses. DeepL answers with the error, if there is one."""
 
     def __init__(self, folder: str, files: list[str], error: Exception | None) -> None:
         self.folder = Path(folder).resolve()
+        self.done = self.folder / "Done"
+        self.done.mkdir()
+        self.chosen = [self.folder / file for file in files]
+        for file in self.chosen:
+            file.touch()
+        self.error = error
         self.output = io.StringIO()
         self.client = mock.MagicMock()
-        self.client.translate_document_from_filepath.side_effect = error
+        self.client.translate_document_from_filepath.side_effect = self.answer
         self.deepl = SimpleNamespace(
             DeepLClient=mock.Mock(return_value=self.client),
             DeepLException=DeepLError,
@@ -58,11 +65,12 @@ class Program:
         self.window.winfo_screenwidth.return_value = 1400
         self.window.winfo_screenheight.return_value = 1000
         self.window.mainloop.side_effect = self.click
+        self.search = mock.MagicMock()
         self.modules = {
             "tkinter": self.tk,
             "deepl": self.deepl,
-            "file_dialog": SimpleNamespace(open_files=lambda: files),
-            "search": mock.MagicMock(),
+            "file_dialog": SimpleNamespace(open_files=lambda: [str(file) for file in self.chosen]),
+            "search": self.search,
         }
 
     def run(self, **environment: str) -> None:
@@ -76,6 +84,17 @@ class Program:
             contextlib.redirect_stdout(self.output),
         ):
             runpy.run_path(str(MAIN), run_name="__main__")
+
+    def answer(self, *, output_path: str, **_: object) -> None:
+        """Stands in for DeepL. Like version 2 of its package, it refuses to overwrite a file."""
+        if self.error:
+            raise self.error
+        with Path(output_path).open("x", encoding="utf-8") as file:
+            file.write("new")
+
+    def translations(self) -> dict[str, str]:
+        """What is in Done."""
+        return {file.name: file.read_text(encoding="utf-8") for file in self.done.iterdir()}
 
     def button(self) -> dict[str, Callable[[], None]]:
         options: dict[str, Callable[[], None]] = self.tk.Button.call_args.kwargs
@@ -130,42 +149,54 @@ class Window(WithProgram):
 
 class Translate(WithProgram):
     def test_every_chosen_file_goes_to_done(self) -> None:
-        program = self.program("/x/a.pdf", "/y/b.docx")
+        program = self.program("a.pdf", "b.docx")
         program.run(DEEPL_API_KEY="made-up")
-        done = program.folder / "Done"
         self.assertEqual(
             program.sent(),
             [
                 {
-                    "input_path": "/x/a.pdf",
-                    "output_path": str(done / "HU_a.pdf"),
+                    "input_path": str(program.folder / name),
+                    "output_path": str(program.done / partial),
                     "target_lang": "HU",
                     "timeout_s": 1800,
-                },
-                {
-                    "input_path": "/y/b.docx",
-                    "output_path": str(done / "HU_b.docx"),
-                    "target_lang": "HU",
-                    "timeout_s": 1800,
-                },
+                }
+                for name, partial in (("a.pdf", "HU_a.partial.pdf"), ("b.docx", "HU_b.partial.docx"))
             ],
         )
+        self.assertEqual(program.translations(), {"HU_a.pdf": "new", "HU_b.docx": "new"})
         self.assertIn("Finished", program.output.getvalue())
 
-    def test_an_earlier_translation_makes_way_for_the_new_one(self) -> None:
+    def test_a_new_translation_replaces_the_earlier_one(self) -> None:
         program = self.program("a.pdf")
-        earlier = program.folder / "Done" / "HU_a.pdf"
-        earlier.parent.mkdir()
-        earlier.touch()
-        there = []
-        program.client.translate_document_from_filepath.side_effect = lambda **_: there.append(earlier.exists())
+        for name in ("HU_a.pdf", "HU_a.partial.pdf"):  # the second one is from a program that was stopped
+            (program.done / name).write_text("earlier", encoding="utf-8")
         program.run(DEEPL_API_KEY="made-up")
-        self.assertEqual(there, [False])
+        self.assertEqual(program.translations(), {"HU_a.pdf": "new"})
 
-    def test_the_log_has_the_time_with_its_zone(self) -> None:
-        program = self.program("a.pdf", error=DeepLError("no connection"))
+    def test_a_translation_that_fails_leaves_the_earlier_one(self) -> None:
+        for error in (DeepLError("no connection"), DocumentError("quota", None), PermissionError("locked")):
+            with self.subTest(error=error):
+                program = self.program("a.pdf", error=error)
+                (program.done / "HU_a.pdf").write_text("earlier", encoding="utf-8")
+                program.run(DEEPL_API_KEY="made-up")
+                self.assertEqual(program.translations(), {"HU_a.pdf": "earlier"})
+
+    def test_a_chosen_file_that_is_gone_is_shown_and_logged(self) -> None:
+        program = self.program("a.pdf")
+        program.chosen[0].unlink()
         program.run(DEEPL_API_KEY="made-up")
-        self.assertIsNotNone(datetime.fromisoformat(program.log().strip().split("\t")[1]).tzinfo)
+        self.assertEqual(program.sent(), [])
+        program.during.set.assert_called_once()
+        self.assertRegex(program.log(), r"^Hiba történt: .*a\.pdf'\t")
+
+    def test_the_log_has_the_local_time_with_its_zone(self) -> None:
+        self.addCleanup(time.tzset)
+        self.enterContext(mock.patch.dict(os.environ, TZ="JST-9"))
+        time.tzset()
+        program = self.program("a.pdf", error=DeepLError("no connection"))
+        program.run(DEEPL_API_KEY="made-up", TZ="JST-9")
+        logged = datetime.fromisoformat(program.log().strip().split("\t")[1])
+        self.assertEqual(logged.utcoffset(), timedelta(hours=9))
 
     def test_nothing_chosen_sends_nothing(self) -> None:
         program = self.program()
@@ -192,6 +223,16 @@ class Translate(WithProgram):
         program.during.set.assert_called_once_with("Hiba történt feltöltés KÖZBEN: no connection")
         program.after.set.assert_not_called()
         self.assertRegex(program.log(), r"^Hiba történt feltöltés KÖZBEN: no connection\t")
+
+
+class Temporary(WithProgram):
+    def test_every_file_in_progress_is_removed(self) -> None:
+        program = self.program()
+        with mock.patch.dict(sys.modules, program.modules), contextlib.chdir(program.folder):
+            Path(".In_progress").mkdir()
+            Path(".In_progress", "a.pdf").touch()
+            runpy.run_path(str(MAIN), run_name="main")["clear_temps"]()
+        program.search.remove_finished_temps.assert_called_once_with(Path(".In_progress", "a.pdf"))
 
 
 if __name__ == "__main__":

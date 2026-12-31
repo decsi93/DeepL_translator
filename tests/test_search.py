@@ -61,6 +61,13 @@ class Watermarking(InFolder):
             page.insert_image.assert_called_once_with(page.bound(), filename="watermark.png", overlay=True)
         document.save.assert_called_once_with(str(self.folder / "Done" / "a.pdf"))
 
+    def test_takes_only_files_from_its_own_folder(self) -> None:
+        for name in ("../a.pdf", "x/a.pdf", str(self.folder / "a.pdf")):
+            with self.subTest(name=name), mock.patch.object(search, "Document") as opened:
+                with self.assertRaisesRegex(ValueError, "is not the name of a file"):
+                    search.watermarking(name)
+                opened.assert_not_called()
+
 
 class RemoveFinishedTemps(InFolder):
     def test_deletes_only_that_file(self) -> None:

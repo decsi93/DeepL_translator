@@ -41,6 +41,9 @@ def remove_trailing_semicolon(names: str) -> str:
 
 def watermarking(document: str, watermark: str = "watermark.png") -> None:
     """Put the watermark on every page of a PDF in .In_progress and save the result in Done."""
+    if Path(document).name != document:
+        message = f"{document} is not the name of a file in .In_progress"
+        raise ValueError(message)
     with Document(str(Path.cwd() / ".In_progress" / document)) as file:
         for page in file:
             # insert an image watermark from a file name to fit the page bounds
