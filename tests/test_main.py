@@ -161,8 +161,8 @@ class Translate(WithProgram):
             ],
         )
         self.assertEqual([path.parent for path in outputs], [program.done] * 2)
-        self.assertRegex(outputs[0].name, r"^HU_a\.partial-[0-9a-f]{16}\.pdf$")
-        self.assertRegex(outputs[1].name, r"^HU_b\.partial-[0-9a-f]{16}\.docx$")
+        self.assertRegex(outputs[0].name, r"^partial-[0-9a-f]{16}\.pdf$")
+        self.assertRegex(outputs[1].name, r"^partial-[0-9a-f]{16}\.docx$")
         self.assertEqual(program.translations(), {"HU_a.pdf": "new", "HU_b.docx": "new"})
         self.assertIn("Finished", program.output.getvalue())
 
@@ -171,6 +171,13 @@ class Translate(WithProgram):
         (program.done / "HU_a.pdf").write_text("earlier", encoding="utf-8")
         program.run(DEEPL_API_KEY="made-up")
         self.assertEqual(program.translations(), {"HU_a.pdf": "new"})
+
+    def test_a_document_may_have_the_longest_name(self) -> None:
+        name = "a" * 248 + ".pdf"  # with HU_, these are the 255 characters that a name may have
+        program = self.program(name)
+        (program.done / f"HU_{name}").write_text("earlier", encoding="utf-8")
+        program.run(DEEPL_API_KEY="made-up")
+        self.assertEqual(program.translations(), {f"HU_{name}": "new"})
 
     def test_the_translation_of_a_document_with_a_similar_name_stays(self) -> None:
         for error in (None, DeepLError("no connection")):
@@ -196,6 +203,7 @@ class Translate(WithProgram):
         self.assertEqual(text, "new")
         program.during.set.assert_called_once()
         self.assertIn(name, program.during.set.call_args.args[0])
+        self.assertIn("HU_a.pdf", program.during.set.call_args.args[0])
 
     def test_a_translation_that_fails_leaves_the_earlier_one(self) -> None:
         for error in (DeepLError("no connection"), DocumentError("quota", None), PermissionError("locked")):

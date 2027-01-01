@@ -108,7 +108,8 @@ class App:
             raise FileNotFoundError(ENOENT, strerror(ENOENT), str(document))
         finished = Path.cwd() / "Done" / f"HU_{document.name}"
         # A new name every time, so that no other translation is in the way. The ending tells DeepL the format.
-        partial = finished.with_stem(f"{finished.stem}.partial-{token_hex(8)}")
+        # The document's own name isn't part of it, because that can already be as long as a name may be.
+        partial = finished.with_stem(f"partial-{token_hex(8)}")
         self.translator.translate_document_from_filepath(
             input_path=str(document), output_path=str(partial), target_lang="HU", timeout_s=TIMEOUT
         )
