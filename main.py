@@ -6,6 +6,7 @@ from errno import ENOENT
 from logging import DEBUG, basicConfig, getLogger
 from os import environ, strerror
 from pathlib import Path
+from secrets import token_hex
 from threading import Thread
 from time import sleep
 from tkinter import messagebox
@@ -106,8 +107,8 @@ class App:
         if not document.is_file():
             raise FileNotFoundError(ENOENT, strerror(ENOENT), str(document))
         finished = Path.cwd() / "Done" / f"HU_{document.name}"
-        partial = finished.with_stem(f"{finished.stem}.partial")  # the ending tells DeepL the format
-        partial.unlink(missing_ok=True)  # version 2 of DeepL's package doesn't overwrite files
+        # A new name every time, so that no other translation is in the way. The ending tells DeepL the format.
+        partial = finished.with_stem(f"{finished.stem}.partial-{token_hex(8)}")
         self.translator.translate_document_from_filepath(
             input_path=str(document), output_path=str(partial), target_lang="HU", timeout_s=TIMEOUT
         )
@@ -115,12 +116,13 @@ class App:
 
     def failed_after_upload(self, error: DocumentTranslationException) -> None:
         """Show the error, and log it with what DeepL needs to find the document again."""
+        handle = error.document_handle
+        if handle is None:  # DeepL doesn't have the document, for example because the quota is used up
+            self.failed_during_upload(error)
+            return
         message = f"Hiba történt feltöltés UTÁN: {error}"
         self.after_var.set(message)
-        handle = error.document_handle
-        if handle is not None:
-            message += f"id: {handle.document_id}, key: {handle.document_key}"
-        log_error(message)
+        log_error(f"{message}id: {handle.document_id}, key: {handle.document_key}")
 
     def failed_during_upload(self, error: DeepLException) -> None:
         """Show and log the error."""

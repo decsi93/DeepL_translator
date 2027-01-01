@@ -151,27 +151,51 @@ class Translate(WithProgram):
     def test_every_chosen_file_goes_to_done(self) -> None:
         program = self.program("a.pdf", "b.docx")
         program.run(DEEPL_API_KEY="made-up")
+        sent = program.sent()
+        outputs = [Path(str(document.pop("output_path"))) for document in sent]
         self.assertEqual(
-            program.sent(),
+            sent,
             [
-                {
-                    "input_path": str(program.folder / name),
-                    "output_path": str(program.done / partial),
-                    "target_lang": "HU",
-                    "timeout_s": 1800,
-                }
-                for name, partial in (("a.pdf", "HU_a.partial.pdf"), ("b.docx", "HU_b.partial.docx"))
+                {"input_path": str(program.folder / name), "target_lang": "HU", "timeout_s": 1800}
+                for name in ("a.pdf", "b.docx")
             ],
         )
+        self.assertEqual([path.parent for path in outputs], [program.done] * 2)
+        self.assertRegex(outputs[0].name, r"^HU_a\.partial-[0-9a-f]{16}\.pdf$")
+        self.assertRegex(outputs[1].name, r"^HU_b\.partial-[0-9a-f]{16}\.docx$")
         self.assertEqual(program.translations(), {"HU_a.pdf": "new", "HU_b.docx": "new"})
         self.assertIn("Finished", program.output.getvalue())
 
     def test_a_new_translation_replaces_the_earlier_one(self) -> None:
         program = self.program("a.pdf")
-        for name in ("HU_a.pdf", "HU_a.partial.pdf"):  # the second one is from a program that was stopped
-            (program.done / name).write_text("earlier", encoding="utf-8")
+        (program.done / "HU_a.pdf").write_text("earlier", encoding="utf-8")
         program.run(DEEPL_API_KEY="made-up")
         self.assertEqual(program.translations(), {"HU_a.pdf": "new"})
+
+    def test_the_translation_of_a_document_with_a_similar_name_stays(self) -> None:
+        for error in (None, DeepLError("no connection")):
+            with self.subTest(error=error):
+                program = self.program("a.pdf", error=error)
+                (program.done / "HU_a.partial.pdf").write_text("of a.partial.pdf", encoding="utf-8")
+                program.run(DEEPL_API_KEY="made-up")
+                self.assertEqual(program.translations().get("HU_a.partial.pdf"), "of a.partial.pdf")
+
+    def test_every_translation_of_the_same_document_has_its_own_file(self) -> None:
+        program = self.program("a.pdf", "a.pdf")  # otherwise, two that run at once would spoil each other's
+        program.run(DEEPL_API_KEY="made-up")
+        first, second = (document["output_path"] for document in program.sent())
+        self.assertNotEqual(first, second)
+        self.assertEqual(program.translations(), {"HU_a.pdf": "new"})
+
+    def test_a_translation_that_cannot_get_its_name_is_kept(self) -> None:
+        program = self.program("a.pdf")
+        (program.done / "HU_a.pdf").mkdir()  # as little replaceable as a file that is open in Windows
+        program.run(DEEPL_API_KEY="made-up")
+        (program.done / "HU_a.pdf").rmdir()
+        ((name, text),) = program.translations().items()
+        self.assertEqual(text, "new")
+        program.during.set.assert_called_once()
+        self.assertIn(name, program.during.set.call_args.args[0])
 
     def test_a_translation_that_fails_leaves_the_earlier_one(self) -> None:
         for error in (DeepLError("no connection"), DocumentError("quota", None), PermissionError("locked")):
@@ -189,6 +213,7 @@ class Translate(WithProgram):
         program.during.set.assert_called_once()
         self.assertRegex(program.log(), r"^Hiba történt: .*a\.pdf'\t")
 
+    @unittest.skipUnless(hasattr(time, "tzset"), "Windows can't change the time zone of one program")
     def test_the_log_has_the_local_time_with_its_zone(self) -> None:
         self.addCleanup(time.tzset)
         self.enterContext(mock.patch.dict(os.environ, TZ="JST-9"))
@@ -211,11 +236,12 @@ class Translate(WithProgram):
         program.during.set.assert_not_called()
         self.assertRegex(program.log(), r"^Hiba történt feltöltés UTÁN: quotaid: D1, key: K1\t\d{4}-\d\d-\d\d ")
 
-    def test_a_document_error_without_a_document_is_shown_and_logged(self) -> None:
-        program = self.program("a.pdf", error=DocumentError("no such file", None))
+    def test_a_document_that_deepl_did_not_take_is_an_error_during_the_upload(self) -> None:
+        program = self.program("a.pdf", error=DocumentError("quota", None))
         program.run(DEEPL_API_KEY="made-up")
-        program.after.set.assert_called_once_with("Hiba történt feltöltés UTÁN: no such file")
-        self.assertRegex(program.log(), r"^Hiba történt feltöltés UTÁN: no such file\t")
+        program.during.set.assert_called_once_with("Hiba történt feltöltés KÖZBEN: quota")
+        program.after.set.assert_not_called()
+        self.assertRegex(program.log(), r"^Hiba történt feltöltés KÖZBEN: quota\t")
 
     def test_any_other_error_of_deepl_is_shown_and_logged(self) -> None:
         program = self.program("a.pdf", error=DeepLError("no connection"))

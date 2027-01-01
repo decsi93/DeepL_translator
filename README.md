@@ -18,3 +18,5 @@ The program needs version 1.22 or newer of the `deepl` package:
 
 # Errors
 What goes wrong during a translation is shown in the window and added to `errors.log`, in the folder that the program runs in. Each line has the message and the local time. If DeepL already has the document, the line also has the id and the key that DeepL gave it: keep the file to yourself. The older `error_logs.txt` isn't used any more.
+
+A new translation replaces an earlier one with the same name. If that isn't possible, for example because the earlier one is open in another program, the new one stays in `Done` with `.partial-` in its name. The error names the file. A program that is closed in the middle of a translation can leave an unfinished file with such a name: delete it.

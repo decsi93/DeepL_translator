@@ -7,6 +7,7 @@ import contextlib
 import runpy
 import tempfile
 import unittest
+from errno import EACCES
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -77,6 +78,21 @@ class Subtitles(unittest.TestCase):
                 self.start("__main__")
         self.assertEqual(sorted(line.split(":")[0] for line in str(stopped.exception).splitlines()), ["a.srt", "z.srt"])
         self.canvas.return_value.save.assert_called_once_with()
+
+    def test_a_file_that_cannot_be_opened_is_named_and_the_others_converted(self) -> None:
+        def read(name: str, subtitles: tuple[SimpleNamespace, ...]) -> tuple[SimpleNamespace, ...]:
+            if Path(name).name == "locked.srt":
+                raise PermissionError(EACCES, "denied", name)
+            return subtitles
+
+        with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder), mock.patch.object(self, "read", read):
+            Path("Raw", "srts").mkdir(parents=True)
+            for name in ("a.srt", "locked.srt", "z.srt"):
+                Path("Raw", "srts", name).touch()
+            with self.assertRaises(SystemExit) as stopped:
+                self.start("__main__")
+        self.assertRegex(str(stopped.exception), r"^locked\.srt: .*denied.*$")
+        self.assertEqual(self.canvas.return_value.save.call_count, 2)
 
     def test_a_full_page_is_followed_by_a_new_one(self) -> None:
         subtitle = SimpleNamespace(index=1, start="0:01", end="0:02", text="\n".join("x" * 40))
